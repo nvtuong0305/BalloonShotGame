@@ -25,7 +25,10 @@ public class BalloonSpawner : MonoBehaviour
             float span = Mathf.Max(0f, (top.x - bottom.x) * 0.5f - halfSize.x);
             Vector3 position = new Vector3(center + Random.Range(-span, span), bottom.y - halfSize.y, 0f);
             BalloonController balloon = Instantiate(balloonPrefab, position, Quaternion.identity);
-            balloon.Launch(round, playCamera, 5 + order++ % 30000);
+            float special = order < 3 ? 1f : Random.value;
+            BalloonKind kind = special < 0.08f ? BalloonKind.Gold :
+                special < 0.14f ? BalloonKind.Slow : BalloonKind.Normal;
+            balloon.Launch(round, playCamera, 5 + 2 * (order++ % 15000), kind);
             yield return new WaitForSeconds(spawnTime * Mathf.Lerp(1f, 0.48f, round.Difficulty));
         }
     }

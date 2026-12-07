@@ -6,25 +6,38 @@ using UnityEngine.SceneManagement;
 public class GameManagerScript : MonoBehaviour
 {
     private enum State { Playing, Paused, Finished, Loading }
-    private const string RecordKey = "BalloonShot.BestScore";
+
     [SerializeField] private Canvas canvas;
+    [SerializeField] private Font interfaceFont;
     private readonly List<RaycastResult> uiHits = new List<RaycastResult>();
     private State state;
     private Camera playCamera;
     private ArcadeView view;
-    private int score;
-    private int remaining = 3;
+    private ArcadeRound round;
+    private int displayedCombo;
+    private int displayedSeconds;
+    private bool displayedSlow;
 
+    public static bool TimedMode { get; set; }
+    public static int BestScore => Record(false);
+    public static int BestChallenge => Record(true);
+    public static bool ScoreBadge => PlayerPrefs.GetInt("BalloonShot.Badge.Score") == 1;
+    public static bool ComboBadge => PlayerPrefs.GetInt("BalloonShot.Badge.Combo") == 1;
     public bool IsPlaying => state == State.Playing;
     public bool IsPaused => state == State.Paused;
-    public float Difficulty => Mathf.Clamp01(score / 40f);
-    public static int BestScore => PlayerPrefs.GetInt(RecordKey);
+    public float Difficulty => round.Difficulty;
+    public float BalloonSpeed => round.SpeedScale;
+    public bool IsTimed => round.Timed;
+
+    private static string RecordKey(bool timed) => timed ? "BalloonShot.ChallengeScore" : "BalloonShot.BestScore";
+    private static int Record(bool timed) => PlayerPrefs.GetInt(RecordKey(timed));
 
     private void Awake()
     {
         Time.timeScale = 1f;
         playCamera = Camera.main;
-        view = ArcadeView.Attach(canvas);
+        round = new ArcadeRound(TimedMode);
+        view = ArcadeView.Attach(canvas, interfaceFont);
         view.BuildGame(this);
         RefreshScore();
     }
@@ -34,11 +47,23 @@ public class GameManagerScript : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.Escape))
         {
             if (IsPlaying) PauseGame();
-            else if (state == State.Paused) ResumeGame();
+            else if (IsPaused) ResumeGame();
             return;
         }
 
         if (!IsPlaying) return;
+        round.Tick(Time.deltaTime);
+        if (round.Finished)
+        {
+            Finish();
+            return;
+        }
+        if (displayedCombo != round.Combo || displayedSeconds != round.SecondsLeft || displayedSlow != round.IsSlow)
+        {
+            if (displayedCombo > 1 && round.Combo == 0) view.Notify("Đứt combo");
+            RefreshScore();
+        }
+
         if (Input.touchCount > 0)
         {
             for (int i = 0; i < Input.touchCount; i++)
@@ -74,34 +99,59 @@ public class GameManagerScript : MonoBehaviour
         }
 
         if (target == null || !target.TryPop()) return;
-        score++;
+        int points = round.Pop(target.Kind);
         RefreshScore();
-        view.Pop(playCamera.WorldToScreenPoint(target.transform.position), target.Tint);
-        ArcadeSound.Play(ArcadeSound.Cue.Pop);
+        view.Pop(playCamera.WorldToScreenPoint(target.transform.position), target.Tint, points);
+        if (target.Kind == BalloonKind.Slow) view.Notify("Bóng bay chậm trong 3,5 giây");
+        else if (target.Kind == BalloonKind.Gold) view.Notify("Bóng vàng +" + points);
+        ArcadeSound.PlayPop(round.Combo);
     }
 
-    private void RefreshScore() => view.SetScore(score, remaining);
+    private void RefreshScore()
+    {
+        displayedCombo = round.Combo;
+        displayedSeconds = round.SecondsLeft;
+        displayedSlow = round.IsSlow;
+        view.SetScore(round.Score, round.Timed ? round.SecondsLeft : round.Lives, round.Combo);
+    }
 
     public void BalloonEscaped()
     {
         if (!IsPlaying) return;
-        remaining--;
+        bool brokeCombo = round.Combo > 1;
+        round.Escape();
         RefreshScore();
-        if (remaining > 0)
+        if (round.Finished)
         {
-            ArcadeSound.Play(ArcadeSound.Cue.Escape);
+            Finish();
             return;
         }
+        string message = round.Timed ? "Bóng đã thoát" : "Mất một mạng";
+        view.Notify(brokeCombo ? message + " · Đứt combo" : message);
+        ArcadeSound.Play(ArcadeSound.Cue.Escape);
+    }
 
+    private void Finish()
+    {
         state = State.Finished;
         Time.timeScale = 0;
-        if (score > BestScore)
+        int best = Record(round.Timed);
+        bool record = round.Score > best;
+        if (record)
         {
-            PlayerPrefs.SetInt(RecordKey, score);
-            PlayerPrefs.Save();
+            best = round.Score;
+            PlayerPrefs.SetInt(RecordKey(round.Timed), best);
         }
-        view.ShowResult(score, BestScore);
-        ArcadeSound.Play(ArcadeSound.Cue.Result);
+
+        bool newScoreBadge = round.Score >= 30 && !ScoreBadge;
+        bool newComboBadge = round.BestCombo >= 10 && !ComboBadge;
+        if (newScoreBadge) PlayerPrefs.SetInt("BalloonShot.Badge.Score", 1);
+        if (newComboBadge) PlayerPrefs.SetInt("BalloonShot.Badge.Combo", 1);
+        PlayerPrefs.Save();
+        string badge = newScoreBadge && newComboBadge ? "Huy hiệu mới: 30 điểm và combo 10" :
+            newScoreBadge ? "Huy hiệu mới: 30 điểm" : newComboBadge ? "Huy hiệu mới: combo 10" : "";
+        view.ShowResult(round.Score, best, round.BestCombo, record, badge);
+        ArcadeSound.Play(record ? ArcadeSound.Cue.Record : ArcadeSound.Cue.Result);
     }
 
     public void PauseGame()
@@ -114,7 +164,7 @@ public class GameManagerScript : MonoBehaviour
 
     public void ResumeGame()
     {
-        if (state != State.Paused) return;
+        if (!IsPaused) return;
         state = State.Playing;
         view.SetPaused(false);
         Time.timeScale = 1f;
