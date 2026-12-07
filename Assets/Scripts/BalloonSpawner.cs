@@ -1,33 +1,32 @@
-﻿using UnityEngine;
 using System.Collections;
+using UnityEngine;
 
 public class BalloonSpawner : MonoBehaviour
 {
-    public GameObject balloonPrefab; // Nơi chứa bản thiết kế quả bóng
-    public float spawnTime = 1f;     // Thời gian chờ giữa 2 lần sinh bóng (1 giây)
+    [SerializeField] private BalloonController balloonPrefab;
+    [SerializeField] private float spawnTime = 1.1f;
 
-    void Start()
+    private IEnumerator Start()
     {
-        // Bắt đầu quy trình sinh bóng
-        StartCoroutine(SpawnBalloons());
-    }
-
-    IEnumerator SpawnBalloons()
-    {
-        while (true) // Lặp lại mãi mãi
+        GameManagerScript round = GetComponentInParent<GameManagerScript>();
+        Camera playCamera = Camera.main;
+        SpriteRenderer sprite = balloonPrefab.GetComponent<SpriteRenderer>();
+        Vector3 halfSize = Vector3.Scale(sprite.sprite.bounds.extents, sprite.transform.localScale);
+        int order = 0;
+        yield return new WaitForSeconds(0.45f);
+        while (true)
         {
-            // 1. Tạo vị trí ngẫu nhiên theo chiều ngang (trục X)
-            // Giá trị -2.5f đến 2.5f thường là vừa với màn hình điện thoại dọc
-            float randomX = Random.Range(-2.0f, 2.0f);
-
-            // Vị trí xuất hiện: X ngẫu nhiên, Y = -6 (dưới đáy màn hình)
-            Vector2 spawnPos = new Vector2(randomX, -6f);
-
-            // 2. Sinh ra quả bóng từ Prefab tại vị trí vừa tính
-            Instantiate(balloonPrefab, spawnPos, Quaternion.identity);
-
-            // 3. Đợi 1 khoảng thời gian rồi mới lặp lại
-            yield return new WaitForSeconds(spawnTime);
+            while (round.IsPaused) yield return null;
+            if (!round.IsPlaying) yield break;
+            Rect safe = Screen.safeArea;
+            Vector3 bottom = playCamera.ScreenToWorldPoint(safe.min);
+            Vector3 top = playCamera.ScreenToWorldPoint(safe.max);
+            float center = (bottom.x + top.x) * 0.5f;
+            float span = Mathf.Max(0f, (top.x - bottom.x) * 0.5f - halfSize.x);
+            Vector3 position = new Vector3(center + Random.Range(-span, span), bottom.y - halfSize.y, 0f);
+            BalloonController balloon = Instantiate(balloonPrefab, position, Quaternion.identity);
+            balloon.Launch(round, playCamera, 5 + order++ % 30000);
+            yield return new WaitForSeconds(spawnTime * Mathf.Lerp(1f, 0.48f, round.Difficulty));
         }
     }
 }

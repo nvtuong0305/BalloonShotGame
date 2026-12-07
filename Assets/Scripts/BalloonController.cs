@@ -1,82 +1,56 @@
-﻿using UnityEngine;
-using System.Collections.Generic;
-using System.Collections;
-using TMPro;
-using UnityEngine.SceneManagement;
+using UnityEngine;
 
 public class BalloonController : MonoBehaviour
 {
-    public float upSpeed;
-    public GameObject explosionPrefab;
+    [SerializeField] private float upSpeed = 3f;
+    [SerializeField] private GameObject explosionPrefab;
 
-    // --- SỬA Ở ĐÂY ---
-    // Thêm chữ 'public' để các script khác (như GameManager) có thể chỉnh sửa nó
-    public static int score = 0;
-    // -----------------
+    private GameManagerScript round;
+    private Camera playCamera;
+    private SpriteRenderer sprite;
+    private Collider2D hitbox;
+    private float speed;
+    private bool consumed;
 
-    AudioSource audioSource;
-    TextMeshProUGUI scoreText;
+    public int Order => sprite.sortingOrder;
+    public Color Tint => sprite.color;
 
-    private void Awake()
+    public void Launch(GameManagerScript manager, Camera camera, int order)
     {
-        audioSource = GetComponent<AudioSource>();
-
-        // Tự động tìm cái chữ có tên "scoreText"
-        GameObject textObj = GameObject.Find("scoreText");
-        if (textObj != null)
-        {
-            scoreText = textObj.GetComponent<TextMeshProUGUI>();
-            // Cập nhật điểm ngay khi sinh ra để đảm bảo số điểm hiển thị đúng
-            scoreText.text = score.ToString();
-        }
+        round = manager;
+        playCamera = camera;
+        speed = upSpeed * Mathf.Lerp(1f, 1.55f, manager.Difficulty);
+        sprite = GetComponent<SpriteRenderer>();
+        hitbox = GetComponent<Collider2D>();
+        sprite.sortingOrder = order;
+        sprite.color = Random.ColorHSV(0f, 1f, 0.62f, 0.86f, 0.94f, 1f);
     }
 
-    private void Start()
+    private void LateUpdate()
     {
-        // Random màu sắc
-        GetComponent<SpriteRenderer>().color = Random.ColorHSV(0f, 1f, 1f, 1f, 0.8f, 1f);
+        if (consumed || round == null || !round.IsPlaying) return;
+        transform.position += Vector3.up * (speed * Time.deltaTime);
+        Rect safe = Screen.safeArea;
+        float ceiling = safe.yMin + safe.height * 0.88f;
+        if (playCamera.WorldToScreenPoint(sprite.bounds.min).y < ceiling) return;
+
+        Consume();
+        round.BalloonEscaped();
     }
 
-    private void Update()
+    public bool TryPop()
     {
-        // Nếu bóng bay cao quá 7 (lên đỉnh màn hình)
-        if (transform.position.y > 7f)
-        {
-            // Báo Game Over
-            // Lưu ý: Đảm bảo script quản lý của bạn tên đúng là GameManagerScript
-            GameManagerScript gameManager = FindFirstObjectByType<GameManagerScript>();
-            if (gameManager != null)
-            {
-                gameManager.GameOver();
-            }
-
-            // Hủy quả bóng này đi
-            Destroy(gameObject);
-        }
+        if (consumed || !round.IsPlaying) return false;
+        Consume();
+        if (explosionPrefab != null) Instantiate(explosionPrefab, transform.position, Quaternion.identity);
+        return true;
     }
 
-    private void FixedUpdate()
+    private void Consume()
     {
-        // Di chuyển bóng lên trên
-        transform.Translate(0, upSpeed, 0);
-    }
-
-    private void OnMouseDown()
-    {
-        // 1. Cộng điểm
-        score++;
-        if (scoreText != null) scoreText.text = score.ToString();
-
-        // 2. Tạo hiệu ứng nổ
-        if (explosionPrefab != null)
-        {
-            Instantiate(explosionPrefab, transform.position, Quaternion.identity);
-        }
-
-        // 3. Âm thanh và ẩn bóng
-        if (audioSource) audioSource.Play();
-        GetComponent<SpriteRenderer>().enabled = false;
-        GetComponent<Collider2D>().enabled = false;
-        Destroy(gameObject, 0.5f);
+        consumed = true;
+        hitbox.enabled = false;
+        sprite.enabled = false;
+        Destroy(gameObject);
     }
 }

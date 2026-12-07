@@ -1,12 +1,21 @@
-﻿using UnityEngine;
-using UnityEngine.SceneManagement; // Thư viện để quản lý màn chơi
+using UnityEngine;
+using UnityEngine.SceneManagement;
 
 public class MainMenuController : MonoBehaviour
 {
+    [SerializeField] private Canvas canvas;
+    private bool loading;
+
+    private void Start()
+    {
+        Time.timeScale = 1f;
+        ArcadeView.Attach(canvas).BuildMenu(BatDauGame);
+    }
+
     public void BatDauGame()
     {
-        // Lệnh này sẽ mở màn chơi chính
-        // QUAN TRỌNG: Hãy nhớ tên màn chơi game của bạn là gì ("Game" hay "SampleScene"?)
-        SceneManager.LoadScene("Game");
+        if (loading) return;
+        loading = true;
+        SceneManager.LoadScene("Game", LoadSceneMode.Single);
     }
 }
